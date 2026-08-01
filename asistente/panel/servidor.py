@@ -25,10 +25,20 @@ from asistente.config import cargar, claves_presentes  # noqa: E402
 
 cfg = cargar()
 
+
+def _dji_disponible() -> bool:
+    try:
+        from asistente.oido.transporte_dji import disponible
+        return disponible(str(cfg.oido.dji_dispositivo))
+    except Exception:
+        return False
+
+
 # Valores que este panel puede editar, con su validación. Lo demás: solo lectura.
 EDITABLES = {
     "habla.volumen": lambda v: 0 <= int(v) <= 100,
     "expresion.cuentero_habilitado": lambda v: v in ("true", "false"),
+    "oido.fuente": lambda v: v in ("robot", "dji"),      # §micrófonos (M1) — C4: instantáneo
 }
 
 
@@ -70,6 +80,18 @@ def _pagina() -> str:
  .aviso{{opacity:.55;font-size:.85em}} form{{margin:.4em 0}}
 </style>
 <h1>🤖 {html.escape(str(cfg.robot.nombre))} <span class="aviso">· panel de control · §config (M0)</span></h1>
+
+<h2>🎤 Micrófonos <span class="aviso">(§M1 — ambas fuentes abiertas a la vez, C4)</span></h2>
+<form method="post" action="/ajustar">
+  <input type="hidden" name="clave" value="oido.fuente">
+  fuente:
+  <select name="valor">
+    <option value="robot" {"selected" if cfg.oido.fuente == "robot" else ""}>robot — frontal y cercano (SNR 23 dB en AP)</option>
+    <option value="dji" {"selected" if cfg.oido.fuente == "dji" else ""}>DJI — lejos, de espaldas o con ruido</option>
+  </select>
+  <button>aplicar</button>
+  <span class="aviso">{"" if _dji_disponible() else "⚠️ el DJI no está enumerado ahora"}</span>
+</form>
 
 <h2>🔊 Habla</h2>
 <form method="post" action="/ajustar">
