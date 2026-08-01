@@ -18,7 +18,7 @@ red:
   multicast_puerto: 5555
 
 oido:
-  fuente: "robot"              # robot | dji  — ambas pueden estar ABIERTAS a la vez (C4)
+  fuente: dji              # robot | dji  — ambas pueden estar ABIERTAS a la vez (C4)
   dji_dispositivo: "plughw:2,0"
   tasa_hz: 16000
   asr:

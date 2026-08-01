@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-from asistente.config import cargar, claves_presentes  # noqa: E402
+from asistente.config import cargar, claves_presentes, escribir_clave  # noqa: E402
 
 cfg = cargar()
 
@@ -59,7 +59,9 @@ def _escribir_preservando(ruta_puntos: str, valor: str) -> None:
 
 
 def _pagina() -> str:
-    claves = claves_presentes()
+    claves = claves_presentes(cfg.rutas.claves)
+    opciones_claves = "".join(f'<option value="{n}">{n}</option>'
+                              for n in claves_presentes())
     filas_claves = "".join(
         f"<tr><td><code>{n}</code></td><td>{'✅ presente' if ok else '⚠️ ausente'}</td></tr>"
         for n, ok in claves.items())
@@ -112,8 +114,17 @@ def _pagina() -> str:
   <button>aplicar</button>
 </form>
 
-<h2>🔑 Claves <span class="aviso">(solo presencia — los valores jamás se muestran)</span></h2>
+<h2>🔑 Claves <span class="aviso">(los valores jamás se muestran ni se registran — C3)</span></h2>
 <table>{filas_claves}</table>
+<form method="post" action="/clave" autocomplete="off">
+  <select name="nombre">{opciones_claves}</select>
+  <input name="valor" type="password" placeholder="pegar la clave nueva" style="width:14em"
+         autocomplete="new-password">
+  <button>guardar en {html.escape(str(cfg.rutas.claves))}</button>
+</form>
+<p class="aviso">El valor viaja de TU navegador al fichero (600) por la red local — no pasa por
+ningún registro ni sale de la máquina. Tras rotar una clave, reiniciar el asistente para que los
+módulos relean el entorno.</p>
 
 <h2>📡 Red <span class="aviso">(solo lectura — se configura desde la app, C2)</span></h2>
 <table>
@@ -145,6 +156,19 @@ class Manejador(BaseHTTPRequestHandler):
             self._responder("<meta charset=utf-8>no existe", 404)
 
     def do_POST(self):  # noqa: N802
+        if self.path == "/clave":
+            largo = int(self.headers.get("Content-Length", 0))
+            campos = parse_qs(self.rfile.read(largo).decode("utf-8"))
+            nombre = campos.get("nombre", [""])[0]
+            valor = campos.get("valor", [""])[0]
+            try:
+                escribir_clave(cfg.rutas.claves, nombre, valor)
+            except (KeyError, ValueError):
+                self._responder("<meta charset=utf-8>⛔ clave desconocida o valor inválido", 400)
+                return
+            del valor, campos                    # fuera de memoria cuanto antes
+            self._responder("", 303, destino="/")
+            return
         if self.path != "/ajustar":
             self._responder("<meta charset=utf-8>no existe", 404)
             return

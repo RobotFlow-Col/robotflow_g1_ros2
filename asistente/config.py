@@ -13,6 +13,7 @@ lee del entorno — este módulo solo conoce los NOMBRES de las variables.
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -186,9 +187,49 @@ NOMBRES_DE_CLAVES = [
 ]
 
 
-def claves_presentes() -> dict[str, bool]:
-    """Qué claves están definidas en el entorno — sin tocar jamás sus valores."""
-    return {n: bool(os.environ.get(n)) for n in NOMBRES_DE_CLAVES}
+def claves_presentes(ruta_env: str | Path | None = None) -> dict[str, bool]:
+    """Qué claves existen — mirando el ENTORNO y el FICHERO de claves.
+
+    Devuelve solo presencia (bool). Los valores no salen de aquí: no se
+    devuelven, no se imprimen, no se registran.
+    """
+    presentes = {n: bool(os.environ.get(n)) for n in NOMBRES_DE_CLAVES}
+    if ruta_env:
+        ruta = Path(ruta_env).expanduser()
+        if ruta.exists():
+            for linea in ruta.read_text(encoding="utf-8").splitlines():
+                if "=" in linea and not linea.lstrip().startswith("#"):
+                    nombre, _, valor = linea.partition("=")
+                    nombre = nombre.strip().removeprefix("export ").strip()
+                    if nombre in presentes and valor.strip():
+                        presentes[nombre] = True
+    return presentes
+
+
+def escribir_clave(ruta_env: str | Path, nombre: str, valor: str) -> None:
+    """Escribe/rota UNA clave en el fichero de claves, con las reglas de C3:
+    el fichero queda con permisos 600 · el valor JAMÁS se imprime ni registra ·
+    las demás líneas se conservan tal cual.
+    """
+    if nombre not in NOMBRES_DE_CLAVES:
+        raise KeyError(f"clave desconocida: {nombre}")
+    valor = valor.strip()
+    if not valor or any(c in valor for c in "\n\r"):
+        raise ValueError("valor vacío o con saltos de línea")
+    ruta = Path(ruta_env).expanduser()
+    lineas = ruta.read_text(encoding="utf-8").splitlines() if ruta.exists() else []
+    patron = re.compile(rf"^(export\s+)?{re.escape(nombre)}\s*=")
+    sustituida = False
+    for i, linea in enumerate(lineas):
+        if patron.match(linea):
+            prefijo = "export " if linea.lstrip().startswith("export") else ""
+            lineas[i] = f"{prefijo}{nombre}={valor}"
+            sustituida = True
+            break
+    if not sustituida:
+        lineas.append(f"{nombre}={valor}")
+    ruta.write_text("\n".join(lineas) + "\n", encoding="utf-8")
+    os.chmod(ruta, 0o600)                      # la regla de oro: 600 SIEMPRE
 
 
 # ── instancia global perezosa ──────────────────────────────────────────────
