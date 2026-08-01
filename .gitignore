@@ -1,0 +1,13 @@
+# Claves: JAMÁS en el repo (viven en ~/.asistente.env, 600)
+*.env
+!config/ejemplo.env
+# Datos pesados: referencia local, no del repo
+datos/
+*.wav
+*.csv
+# Python
+__pycache__/
+*.pyc
+.venv/
+# SO
+.DS_Store

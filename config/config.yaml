@@ -1,0 +1,92 @@
+# ═══════════════════════════════════════════════════════════════════════════
+#  CONFIGURACIÓN CENTRAL del asistente — EL CONTRATO (M0)
+#  Todo módulo lee de aquí; NADA de esto se cose en el código.
+#  Este fichero es la FRONTERA DE PORTABILIDAD: lo específico de ESTE robot
+#  vive aquí — replicar en otro robot = ajustar este fichero (docs/REPLICAR.md).
+#  Las CLAVES no van aquí: viven en ~/.asistente.env (600) — ver ejemplo.env.
+# ═══════════════════════════════════════════════════════════════════════════
+
+robot:
+  nombre: "Viernes"            # ⚠️ PROVISIONAL (usuario, 31/07) — jamás cosido en código:
+                               #    prompt, vocativo del árbitro y avisos lo leen de aquí
+  app_audio: "viernes"         # app_name de PlayStream/PlayStop (¡PlayStop va por app_name!)
+
+red:
+  interfaz_robot: "eth0"                    # LAN interna del robot en la Jetson
+  jetson_ip: "192.168.123.164"
+  multicast_audio: "239.168.123.161"        # micrófonos del robot (ficha 31)
+  multicast_puerto: 5555
+
+oido:
+  fuente: "robot"              # robot | dji  — ambas pueden estar ABIERTAS a la vez (C4)
+  dji_dispositivo: "plughw:2,0"
+  tasa_hz: 16000
+  asr:
+    titular:  { proveedor: "deepgram",   modelo: "nova-3", idioma: "es", endpointing_ms: 100 }
+    fallback: { proveedor: "assemblyai", modelo: "v3",     idioma: "es" }
+  vad: "silero"
+  fin_de_turno: "LocalSmartTurnAnalyzerV3"  # 141 ms en la Jetson, viene en pipecat
+  identidad:
+    motor: "campp"             # CAM++ (3D-Speaker) vía sherpa-onnx — margen +0,656
+    antes_del_asr: true        # "primero identificamos quién habla" — voz no autorizada no se transcribe
+  # PA ⟺ modo escénico ⟺ OÍDO CERRADO (A18-PA, ficha 137). El habla avisa por evento.
+
+habla:
+  volumen: 80                  # juicio del usuario a 1 m (ficha 92)
+  tasa_playstream_hz: 16000    # PlayStream exige 16k/mono/16b; Cartesia entrega 24k → remuestrear
+  puertas:                     # la cadena de 5 (fichas 93-95) — orden = prioridad
+    - { motor: "cartesia", modelo: "sonic-3", voz: "Agustin",
+        voz_id: "2695b6b5-5543-4be1-96d9-3967fb5e7fec", timestamps: true }
+    - { motor: "gemini",   modelo: "gemini-3.1-flash-tts-preview", voz: "Puck",
+        timestamps: false }    # estimador silábico
+    - { motor: "aura2",    modelo: "aura-2-javier-es", timestamps: false }
+    - { motor: "kokoro",   modelo: "local", voz: "em_alex", timestamps: false }  # sin internet
+    - { motor: "avisos" }      # WAVs de sistema pregrabados — SOLO avisos (ficha 121)
+  elenco:                      # voces por papel (las 16 es de Cartesia son elegibles, D1)
+    cuentero: "Agustin"
+    alternas: ["Emilio", "Daniela"]
+  flujo_perpetuo: true         # hipótesis nº1 contra el ~1 s fijo de arranque del altavoz
+
+cerebro:
+  voz:                         # la única cámara con salida al usuario
+    titular:  { proveedor: "google_directo", modelo: "gemini-flash-lite" }   # 583 ms TTFT
+    puertas:  [ { proveedor: "openrouter" }, { proveedor: "groq_directo" } ] # → aviso local
+  pensadores:
+    arbitro:  { proveedor: "groq", umbral_contencion: true }   # A32: 15/16
+    perfilador: { proveedor: "groq" }
+    cronista:   { proveedor: "groq" }
+    documentalista: { proveedor: "groq" }
+  profundo: { proveedor: "openrouter", bajo_demanda: true }
+  modos: ["conversacion", "reunion", "libre"]                  # libre = sin paquete, 1ª clase
+
+expresion:
+  registro_defecto: "conversacional"       # el LLM solo VE los gestos del registro activo
+  cuentero_habilitado: false               # la esclusa (ficha 103) — interruptor del panel
+  umbral_yaw_grados: 8.0                   # de pie, más giro desequilibra (fichas 129/134)
+  release_s: 3.2                           # cola de release_arm tras cada acción (ficha 120)
+  secuencia: "voz_primero"                 # el altavoz tarda ~1 s; el gesto sale después
+  offsets_s:                               # retardo del gesto respecto de la voz (ficha 128)
+    vz_enumerar: 0.5
+    vz_niveles: 1.2
+    vz_contraste: 0.4
+    defecto: 0.2
+  estados_a_gestos:                        # la 4ª capa: el SISTEMA dispara, no el LLM
+    no_entendi: "vz_mano_oido"
+    ruido_alto: "vz_mano_oido"
+    pensando: "vz_pensar_corto"
+    tarea_compleja: "vz_pensar_corto"      # sigo_aqui fue retirado (ficha 133)
+    escuchando: "vz_escucha"
+    recuperandose: "vz_disculpa"
+  # Estructurados: solo gesticular si los ítems de la frase son localizables (ficha 128)
+  gestos_estructurados: ["vz_enumerar", "vz_niveles", "vz_contraste"]
+
+panel:
+  puerto: 8080                 # el 80 y el 4000 están ocupados por fábrica (ficha 136)
+  charset: "utf-8"             # obligatorio o los acentos salen rotos
+  red_solo_lectura: true       # C2: sin polkit no se modifica la red desde el panel
+
+rutas:
+  historias: "~/asistente_v2/historias"    # TEXTO + partitura — jamás audio (ficha 121)
+  biblioteca: "~/asistente_v2/biblioteca"  # paquetes de temática (saber.md + guia.md)
+  trayectorias: "~/trayectorias"           # CSV de referencia de los gestos
+  claves: "~/.asistente.env"               # 600 — el panel lo reescribe, jamás lo loguea
