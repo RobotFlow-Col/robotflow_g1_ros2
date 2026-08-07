@@ -81,6 +81,8 @@ constexpr uint16_t BIT_F3 = 0x0080;   // ⚠️ el protocolo lo llama F2
 std::atomic<bool> g_hablando{false};   // F1 mantenido
 std::atomic<bool> g_fluido{false};     // modo continuo (lo alterna F3)
 std::atomic<bool> g_prev_f1{false};
+std::atomic<bool> g_acorde{false};
+std::atomic<bool> g_f3_habilitado{true};
 std::atomic<bool> g_prev_f3{false};
 std::atomic<int>  g_mensajes{0};
 std::atomic<long> g_t_pulsacion{0};
@@ -98,8 +100,22 @@ void Manejar(const void* msg)
     std::memcpy(&m, st->wireless_remote().data(), 40);
     g_mensajes++;
 
-    // ── F1: push-to-talk mientras se mantiene ──
+    // ── F1+F3: EL ACORDE del parte médico (M6.3) ──
     bool f1 = (m.btn.value & BIT_F1) != 0;
+    bool f3_ya = (m.btn.value & BIT_F3) != 0;
+    if (f1 && f3_ya && !g_acorde.load()) {
+        g_acorde = true;
+        printf("PARTE_MEDICO\n"); fflush(stdout);
+    }
+    if (!f1 && !f3_ya && g_acorde.load()) {
+        g_acorde = false;                 // el acorde termina al soltar AMBOS
+        g_prev_f1 = false;                // sin colas de eventos sueltos
+        g_prev_f3 = false;
+        return;
+    }
+    if (g_acorde.load()) return;          // durante el acorde, nada individual
+
+    // ── F1: push-to-talk mientras se mantiene ──
     bool f1_antes = g_prev_f1.exchange(f1);
     if (f1 && !f1_antes) {
         g_t_pulsacion = ahora_ms();
@@ -111,7 +127,8 @@ void Manejar(const void* msg)
     }
 
     // ── F3: alterna el modo fluido (se actúa al SOLTAR, para no repetir) ──
-    bool f3 = (m.btn.value & BIT_F3) != 0;
+    if (!g_f3_habilitado.load()) return;   // F3 desactivado (ficha 151)
+    bool f3 = f3_ya;
     bool f3_antes = g_prev_f3.exchange(f3);
     if (!f3 && f3_antes) {
         bool nuevo = !g_fluido.load();
@@ -124,6 +141,7 @@ int main(int argc, char** argv)
 {
     std::string interfaz = (argc > 1) ? argv[1] : "eth0";
     bool arrancar_fluido = (argc > 2 && std::string(argv[2]) == "fluido");
+    if (argc > 2 && std::string(argv[2]) == "sinfluido") g_f3_habilitado = false;
 
     unitree::robot::ChannelFactory::Instance()->Init(0, interfaz);
 

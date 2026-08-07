@@ -241,3 +241,107 @@ def cargar(ruta: str | Path = RUTA_DEFECTO) -> Config:
     if _global is None:
         _global = Config(ruta)
     return _global
+
+
+
+# ── editor de YAML por RUTA, preservando comentarios ───────────────────────
+def editar_yaml(ruta_fichero: str | Path, ruta_puntos: str, valor: str,
+                entrecomillar: bool = False) -> None:
+    """Edita `seccion.sub.clave` en el YAML tocando SOLO esa línea.
+
+    Navega por indentación hasta la sección correcta (así "modelo:" de oido
+    no se confunde con "modelo:" de cerebro) y sustituye el valor en su línea,
+    dejando comentarios y formato intactos. Las listas no se tocan desde aquí.
+    """
+    ruta = Path(ruta_fichero).expanduser()
+    lineas = ruta.read_text(encoding="utf-8").splitlines(keepends=True)
+    partes = ruta_puntos.split(".")
+
+    ini, fin, indent_padre = 0, len(lineas), -2
+    for profundidad, parte in enumerate(partes):
+        encontrada = None
+        for i in range(ini, fin):
+            cruda = lineas[i]
+            texto = cruda.strip()
+            if not texto or texto.startswith("#"):
+                continue
+            indent = len(cruda) - len(cruda.lstrip())
+            if indent <= indent_padre:          # se acabó el bloque del padre
+                fin = i
+                break
+            if indent == indent_padre + 2 and re.match(
+                    re.escape(parte) + r"\s*:", texto):
+                encontrada = i
+                break
+        if encontrada is None:
+            raise KeyError(f"no encuentro «{ruta_puntos}» (falta «{parte}») en {ruta}")
+        if profundidad == len(partes) - 1:      # la hoja: sustituir el valor
+            if entrecomillar:
+                valor = '"' + valor + '"'
+            patron = re.compile(
+                r"^(\s*" + re.escape(parte) + r"\s*:\s*)" + PATRON_VALOR)
+            lineas[encontrada] = patron.sub(
+                lambda m: m.group(1) + valor, lineas[encontrada], count=1)
+            ruta.write_text("".join(lineas), encoding="utf-8")
+            return
+        indent_padre = len(lineas[encontrada]) - len(lineas[encontrada].lstrip())
+        ini = encontrada + 1
+
+
+# el valor de una línea YAML: entrecomillado o palabra simple (sin espacios/#)
+PATRON_VALOR = "(" + '"[^"]*"' + r"|[^\s#]+)"
+
+
+def reemplazar_bloque_yaml(ruta_fichero: str | Path, ruta_puntos: str,
+                           mapeo: dict[str, str] | list[str]) -> None:
+    """Sustituye el CONTENIDO de una sección-mapeo (p. ej. habla.voces_disponibles)
+    por las claves de `mapeo`, conservando la línea de cabecera (con su comentario)
+    y todo lo demás del fichero."""
+    ruta = Path(ruta_fichero).expanduser()
+    lineas = ruta.read_text(encoding="utf-8").splitlines(keepends=True)
+    partes = ruta_puntos.split(".")
+
+    ini, fin, indent_padre = 0, len(lineas), -2
+    cabecera = None
+    for profundidad, parte in enumerate(partes):
+        encontrada = None
+        for i in range(ini, fin):
+            texto = lineas[i].strip()
+            if not texto or texto.startswith("#"):
+                continue
+            indent = len(lineas[i]) - len(lineas[i].lstrip())
+            if indent <= indent_padre:
+                fin = i
+                break
+            if indent == indent_padre + 2 and re.match(re.escape(parte) + r"\s*:", texto):
+                encontrada = i
+                break
+        if encontrada is None:
+            raise KeyError(f"no encuentro «{ruta_puntos}» en {ruta}")
+        cabecera = encontrada
+        indent_padre = len(lineas[encontrada]) - len(lineas[encontrada].lstrip())
+        ini = encontrada + 1
+
+    # el bloque: desde la cabecera hasta la primera línea con indent <= cabecera
+    fin_bloque = len(lineas)
+    for i in range(cabecera + 1, len(lineas)):
+        texto = lineas[i].strip()
+        if not texto:
+            continue
+        if len(lineas[i]) - len(lineas[i].lstrip()) <= indent_padre:
+            fin_bloque = i
+            break
+    sangria = " " * (indent_padre + 2)
+    if isinstance(mapeo, list):
+        nuevas = [f'{sangria}- "{v}"\n' for v in mapeo]
+    else:
+        nuevas = [f'{sangria}"{k}": "{v}"\n' for k, v in mapeo.items()]
+    # si la cabecera traía un valor en línea ("clave: []"), se limpia (comentario se conserva)
+    linea_cab = lineas[cabecera]
+    codigo, _, comentario = linea_cab.partition("#")
+    clave_txt = codigo.split(":")[0]
+    lineas[cabecera] = clave_txt + ":" + ("   #" + comentario if comentario else "\n")
+    if not lineas[cabecera].endswith("\n"):
+        lineas[cabecera] += "\n"
+    ruta.write_text("".join(lineas[:cabecera + 1] + nuevas + lineas[fin_bloque:]),
+                    encoding="utf-8")

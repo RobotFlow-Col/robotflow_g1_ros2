@@ -22,12 +22,17 @@ TROZO_BYTES = 5120        # mismo tamaño que el paquete multicast: 160 ms a 16 
 
 
 def disponible(dispositivo: str) -> bool:
-    """¿Está el DJI enumerado como tarjeta de captura? (ficha 136: puede no estarlo)."""
+    """¿Está el DJI enumerado como tarjeta de captura? (ficha 136: puede no estarlo).
+
+    Se comprueba por el NOMBRE de la tarjeta ("DJI" en /proc/asound/cards), no
+    por índice: los índices son subcadenas de cualquier cosa (el bug del panel
+    que aceptaba dji sin receptor venía de buscar "2" en un texto con "irq 112").
+    """
     try:
         tarjetas = Path("/proc/asound/cards").read_text()
     except OSError:
-        return False
-    return "DJI" in tarjetas or dispositivo.split(":")[-1].split(",")[0] in tarjetas
+        return False                       # sin ALSA (p. ej. el Mac de desarrollo)
+    return "DJI" in tarjetas.upper()
 
 
 class TransporteDJI:

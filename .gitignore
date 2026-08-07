@@ -11,3 +11,5 @@ __pycache__/
 .venv/
 # SO
 .DS_Store
+# Logs
+panel.log
