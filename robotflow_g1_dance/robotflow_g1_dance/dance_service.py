@@ -14,7 +14,14 @@ AUDIO_DIR = os.path.expanduser('~/ros2_ws/audio')
 
 # Audio goes out first; the action fires this many seconds later so the
 # dance lands on the beat instead of on hablar_robot's own startup latency.
-AUDIO_LEAD_S = 1.2
+# 21/11/2026: con 1.2 s la música sonaba ~1 s ANTES de que el robot empezara a
+# bailar (y acababa con el robot aún bailando), así que el valor baja a 0.2 s y
+# se puede afinar sin tocar el código: DANCE_AUDIO_LEAD_S (segundos, >= 0).
+# Si la música aún va ADELANTADA, bájalo; si va TARDE, súbelo.
+try:
+    AUDIO_LEAD_S = max(0.0, float(os.environ.get('DANCE_AUDIO_LEAD_S', '0.2')))
+except ValueError:
+    AUDIO_LEAD_S = 0.2
 
 
 class DanceService(Node):
