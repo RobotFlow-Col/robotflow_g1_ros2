@@ -14,6 +14,9 @@ from robotflow_g1_dance_interfaces.srv import PlayDance
 NETWORK_IF = 'eth0'
 HABLAR_ROBOT = os.path.expanduser('~/robot_tools/hablar_robot')
 SDK_LIB_PATH = os.path.expanduser('~/sdk_arm/thirdparty/lib/aarch64')
+# Doble START (asistente-g1, expresion/cancelacion.py): el asistente toca este fichero. Si es más reciente que el
+# arranque del baile, hay que callar la música (el movimiento lo corta la fábrica / StopCustomAction).
+CANCELAR = os.path.expanduser('~/asistente_v2/datos/cancelar_movimiento')
 AUDIO_DIR = os.path.expanduser('~/ros2_ws/audio')
 
 # Audio goes out first; the action fires this many seconds later so the
@@ -146,6 +149,26 @@ class DanceService(Node):
             raise RuntimeError(f'la app «{nombre}» no declara acciones ni id')
         return str(app['id']), nombre
 
+    def _cancelado_desde(self, t):
+        try:
+            return os.stat(CANCELAR).st_mtime > t
+        except OSError:
+            return False
+
+    def _esperar_musica(self, audio_proc, inicio):
+        """Espera a que acabe la música, pero si llega el doble START la calla: hablar_robot atiende SIGTERM
+        (PlayStop y salida limpia); si no responde en 3 s, SIGKILL."""
+        while audio_proc.poll() is None:
+            if self._cancelado_desde(inicio):
+                self.get_logger().info('doble START: callando la música')
+                audio_proc.terminate()
+                try:
+                    audio_proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    audio_proc.kill()
+                return
+            time.sleep(0.1)
+
     # ── /play_dance ─────────────────────────────────────────────────────────
     def handle_play_dance(self, request, response):
         hueco = request.action_id          # solo nombra el WAV del panel
@@ -168,6 +191,7 @@ class DanceService(Node):
 
         # No song uploaded for this id yet: dance silently instead of refusing.
         audio_proc = None
+        inicio = time.time()
         if has_audio:
             env = dict(os.environ, LD_LIBRARY_PATH=SDK_LIB_PATH)
             audio_proc = subprocess.Popen(
@@ -194,7 +218,7 @@ class DanceService(Node):
         self.get_logger().info(f'Lanzado «{nombre}»: hueco {hueco!r} → action_id {accion!r}')
 
         if audio_proc:
-            audio_proc.wait()
+            self._esperar_musica(audio_proc, inicio)
 
         response.success = True
         response.message = (f'Bailó «{nombre}» (acción {accion}) con {wav_path}' if has_audio
